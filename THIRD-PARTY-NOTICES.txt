@@ -1,8 +1,14 @@
 Mertviy bundles unchanged runtime binaries and data from Flowseal
-zapret-discord-youtube 1.9.9d. The MIT license notice is in
-EngineAssets/LICENSE.txt, and the source tag plus release checksums are under
-third_party/sources/Flowseal-1.9.9d and
-third_party/sources/Flowseal-1.9.9d-SHA256SUMS.txt.
+zapret-discord-youtube 2.0.0 (zapret2 engine, winws2.exe). The MIT license
+notice is in EngineAssets/LICENSE.txt, and the distribution snapshot plus
+release checksums are under third_party/sources/Flowseal-2.0.0 and
+third_party/sources/Flowseal-2.0.0-SHA256SUMS.txt. The previous 1.9.9d snapshot
+remains under third_party/sources/Flowseal-1.9.9d for history.
+
+Mertviy's built-in Telegram WebSocket proxy (TelegramProxy.cs) reimplements the
+core protocol of Flowseal tg-ws-proxy (MIT); the upstream source snapshot and
+license are under third_party/sources/tg-ws-proxy. No upstream Python code is
+copied or bundled.
 
 WinDivert is included unchanged under its dual LGPLv3/GPLv2 licensing. The
 v2.2.2 source snapshot and complete license are under
@@ -12,6 +18,6 @@ The unchanged cygwin1.dll is covered by the Cygwin LGPLv3+ terms and linking
 exception. Its 3.4.10 source snapshot and license files are under
 third_party/sources/Cygwin-3.4.10.
 
-The exact bol-van source commit used to build the bundled winws.exe is not
+The exact bol-van source commit used to build the bundled winws2.exe is not
 identified. Mertviy does not claim to have rebuilt that binary. More detail is
 in third_party/UPSTREAM.md and EngineAssets/THIRD-PARTY-NOTICES.txt.

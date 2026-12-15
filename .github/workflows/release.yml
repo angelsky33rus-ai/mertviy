@@ -36,7 +36,8 @@ jobs:
             'EngineAssets/ENGINE_VERSION.txt',
             'EngineAssets/LICENSE.txt',
             'EngineAssets/THIRD-PARTY-NOTICES.txt',
-            'third_party/sources/Flowseal-1.9.9d-SHA256SUMS.txt',
+            'third_party/sources/Flowseal-2.0.0-SHA256SUMS.txt',
+            'third_party/sources/tg-ws-proxy/LICENSE',
             'third_party/sources/WinDivert-2.2.2/LICENSE',
             'third_party/sources/Cygwin-3.4.10/COPYING.LIB',
             'third_party/sources/Cygwin-3.4.10/winsup/CYGWIN_LICENSE'
@@ -47,9 +48,9 @@ jobs:
             }
           }
 
-          $manifest = Get-Content 'third_party/sources/Flowseal-1.9.9d-SHA256SUMS.txt'
+          $manifest = Get-Content 'third_party/sources/Flowseal-2.0.0-SHA256SUMS.txt'
           $checks = @{
-            'winws.exe' = 'EngineAssets/winws.exe'
+            'winws2.exe' = 'EngineAssets/winws2.exe'
             'WinDivert.dll' = 'EngineAssets/WinDivert.dll'
             'WinDivert64.sys' = 'EngineAssets/WinDivert64.sys'
             'cygwin1.dll' = 'EngineAssets/cygwin1.dll'
@@ -59,7 +60,7 @@ jobs:
             if (-not $entry) { throw "No upstream hash for $name" }
             $expected = [regex]::Match($entry, '^[0-9a-fA-F]{64}').Value.ToLowerInvariant()
             $actual = (Get-FileHash -LiteralPath $checks[$name] -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $expected) { throw "Bundled file hash differs from Flowseal 1.9.9d: $name" }
+            if ($actual -ne $expected) { throw "Bundled file hash differs from Flowseal 2.0.0: $name" }
           }
 
       - name: Publish self-contained Windows x64 executable

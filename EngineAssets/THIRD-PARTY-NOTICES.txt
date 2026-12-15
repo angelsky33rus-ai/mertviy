@@ -1,8 +1,10 @@
-Mertviy includes unchanged runtime binaries and data files from Flowseal
-zapret-discord-youtube 1.9.9d (source tag commit
-d75903b44cb7c8e7eedb998c3dd9ff674d10880a). The included binary hashes match
-the SHA256SUMS.txt published in that distribution. The exact bol-van source
-commit used to build winws.exe is not identified.
+Mertviy 0.2.0 includes unchanged runtime binaries and data files from Flowseal
+zapret-discord-youtube 2.0.0 (zapret2 engine, winws2.exe). The included binary
+hashes match Flowseal-2.0.0-SHA256SUMS.txt generated from that distribution.
+The exact bol-van source commit used to build winws2.exe is not identified.
+Mertviy extends the bundled ipset list (ipset-all.txt) with Telegram data
+center ranges for the IP-based catch-all profiles; all other engine files are
+unmodified upstream copies.
 
 The zapret-derived files are identified by the upstream project as MIT-licensed.
 The applicable notice is included in LICENSE.txt:
@@ -19,7 +21,15 @@ cygwin-3.4.10 (commit 89a1e4a573d40b233011402f42630b970ff71291), including its
 LGPLv3+ license and linking exception, is included under
 third_party/sources/Cygwin-3.4.10.
 
-The application does not modify these third-party binaries. Flowseal's tagged
-source and release checksum list are included under third_party/sources. The
-MIT notice is retained in LICENSE.txt. The exact winws.exe build commit remains
-unknown, and Mertviy does not claim to have rebuilt it from the included source.
+Mertviy's built-in Telegram WebSocket proxy (TelegramProxy.cs) is an original C#
+reimplementation of the core protocol of Flowseal tg-ws-proxy (MIT License,
+Copyright (c) 2026 Flowseal). The upstream source snapshot, including its MIT
+license, is included under third_party/sources/tg-ws-proxy. Mertviy does not
+bundle or run the upstream Python/PyInstaller executable; it reimplements the
+MTProto obfuscation handshake, the WebSocket relay, and the direct-TCP fallback
+in C# based on the upstream protocol design.
+
+The application does not modify these third-party binaries. Flowseal's release
+checksum list and the tg-ws-proxy source are included under third_party/sources.
+The MIT notice is retained in LICENSE.txt. The exact winws2.exe build commit
+remains unknown, and Mertviy does not claim to have rebuilt it from source.

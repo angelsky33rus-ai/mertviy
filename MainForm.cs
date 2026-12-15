@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json;
 
@@ -15,7 +16,11 @@ internal sealed class ServiceState
 
 internal sealed class AppState
 {
-    public bool EnableQuic { get; set; }
+    public bool EnableQuic { get; set; } = true;
+    public bool EnableYoutubeWs { get; set; } = true;
+    public bool EnableTelegramProxy { get; set; } = true;
+    public string? TelegramSecret { get; set; }
+    public int TelegramPort { get; set; } = 1443;
     public Dictionary<string, ServiceState> Services { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -33,6 +38,9 @@ internal sealed class MainForm : Form
     private readonly Button _startButton = new();
     private readonly Button _stopButton = new();
     private readonly CheckBox _quicCheck = new();
+    private readonly CheckBox _ytwsCheck = new();
+    private readonly CheckBox _tgCheck = new();
+    private readonly Button _tgButton = new();
     private readonly Label _status = new();
     private readonly Label _updateStatus = new();
     private readonly Button _checkUpdateButton = new();
@@ -44,6 +52,7 @@ internal sealed class MainForm : Form
     private readonly string _statePath;
     private AppState _state = new();
     private Process? _engine;
+    private TelegramWsProxy? _telegram;
     private bool _busy;
 
     public MainForm(ProfileCatalog catalog, GitHubReleaseUpdater updater, string appVersion, string engineVersion)
@@ -55,8 +64,8 @@ internal sealed class MainForm : Form
         _engineDir = Path.Combine(_appDir, "engine");
         _statePath = Path.Combine(_appDir, "settings.json");
         Text = "Mertviy";
-        MinimumSize = new Size(860, 620);
-        Size = new Size(1050, 740);
+        MinimumSize = new Size(980, 640);
+        Size = new Size(1120, 760);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(244, 246, 248);
         Font = new Font("Segoe UI", 9.5f);
@@ -140,11 +149,14 @@ internal sealed class MainForm : Form
         _grid.DataError += (_, e) => e.ThrowException = false;
         root.Controls.Add(_grid, 0, 1);
 
-        var controls = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, Padding = new Padding(0, 12, 0, 8) };
-        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 205));
-        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168));
-        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
-        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
+        var controls = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 8, Padding = new Padding(0, 12, 0, 8) };
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 195));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 105));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 75));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+        controls.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
         controls.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _autoButton.Text = "Автоподбор и запуск";
         StyleButton(_autoButton, true);
@@ -165,17 +177,33 @@ internal sealed class MainForm : Form
         _quicCheck.ForeColor = Color.FromArgb(53, 68, 83);
         _quicCheck.CheckedChanged += (_, _) => { _state.EnableQuic = _quicCheck.Checked; SaveState(); };
         controls.Controls.Add(_quicCheck, 3, 0);
+        _ytwsCheck.Text = "YouTube WS";
+        _ytwsCheck.Dock = DockStyle.Fill;
+        _ytwsCheck.TextAlign = ContentAlignment.MiddleCenter;
+        _ytwsCheck.ForeColor = Color.FromArgb(53, 68, 83);
+        _ytwsCheck.CheckedChanged += (_, _) => { _state.EnableYoutubeWs = _ytwsCheck.Checked; SaveState(); };
+        controls.Controls.Add(_ytwsCheck, 4, 0);
+        _tgCheck.Text = "TG WS-прокси";
+        _tgCheck.Dock = DockStyle.Fill;
+        _tgCheck.TextAlign = ContentAlignment.MiddleCenter;
+        _tgCheck.ForeColor = Color.FromArgb(53, 68, 83);
+        _tgCheck.CheckedChanged += (_, _) => { _state.EnableTelegramProxy = _tgCheck.Checked; SaveState(); };
+        controls.Controls.Add(_tgCheck, 5, 0);
+        _tgButton.Text = "Подключить Telegram";
+        StyleButton(_tgButton, false);
+        _tgButton.Click += (_, _) => ConnectTelegram();
+        controls.Controls.Add(_tgButton, 6, 0);
         _status.Text = "Готов";
         _status.Dock = DockStyle.Fill;
         _status.TextAlign = ContentAlignment.MiddleRight;
         _status.ForeColor = Color.FromArgb(77, 94, 108);
-        controls.Controls.Add(_status, 4, 0);
+        controls.Controls.Add(_status, 7, 0);
         root.Controls.Add(controls, 0, 2);
 
         var note = new Label
         {
             Dock = DockStyle.Fill,
-            Text = "Проверка использует HTTPS-пробы; результат зависит от сети и может отличаться в браузере или приложении. QUIC выключен по умолчанию.",
+            Text = "Проверка использует HTTPS-пробы; результат зависит от сети и может отличаться в браузере или приложении. QUIC и YouTube WS включены по умолчанию; Telegram обходится встроенным WS-прокси.",
             ForeColor = Color.FromArgb(91, 105, 120),
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft
@@ -213,6 +241,13 @@ internal sealed class MainForm : Form
         }
         catch { _state = new AppState(); }
         _quicCheck.Checked = _state.EnableQuic;
+        _ytwsCheck.Checked = _state.EnableYoutubeWs;
+        _tgCheck.Checked = _state.EnableTelegramProxy;
+        if (string.IsNullOrWhiteSpace(_state.TelegramSecret) || _state.TelegramSecret!.Length != 32)
+        {
+            _state.TelegramSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            SaveState();
+        }
     }
 
     private void SaveState()
@@ -346,11 +381,11 @@ internal sealed class MainForm : Form
             MessageBox.Show(this, "Mertviy нужен запуск от имени администратора для загрузки WinDivert.", "Нужны права администратора", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        var existing = Process.GetProcessesByName("winws");
+        var existing = Process.GetProcessesByName("winws2");
         if (existing.Length > 0)
         {
             foreach (var process in existing) process.Dispose();
-            MessageBox.Show(this, "Обнаружен отдельный winws.exe. Остановите его перед подбором, чтобы драйверы перехвата не конфликтовали.", "Уже запущен winws", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Обнаружен отдельный winws2.exe. Остановите его перед подбором, чтобы драйверы перехвата не конфликтовали.", "Уже запущен winws2", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -399,7 +434,7 @@ internal sealed class MainForm : Form
             Process? candidate = null;
             try
             {
-                candidate = StartEngine(BuildProfiles([(service, strategy)], _quicCheck.Checked), managed: false);
+                candidate = StartEngine(BuildProfiles([(service, strategy)], _quicCheck.Checked, _ytwsCheck.Checked), managed: false);
                 await Task.Delay(1100);
                 if (candidate.HasExited)
                 {
@@ -471,35 +506,133 @@ internal sealed class MainForm : Form
             var name = Convert.ToString(row.Cells["strategy"].Value) ?? _catalog.Strategies[0].Name;
             selected.Add((service, _catalog.Strategies.FirstOrDefault(x => x.Name == name) ?? _catalog.Strategies[0]));
         }
-        return BuildProfiles(selected, _quicCheck.Checked);
+        return BuildProfiles(selected, _quicCheck.Checked, _ytwsCheck.Checked);
     }
 
-    private List<string> BuildProfiles(IEnumerable<(ServiceTarget Service, Strategy Strategy)> profiles, bool enableQuic)
+    // Builds winws2 (zapret2 engine) command line in the Flowseal 2.0.0 style:
+    // global workflow filters, lua desync modules, reusable host/ipset templates,
+    // and one profile per service (TLS/HTTP + optional QUIC + optional voice).
+    private List<string> BuildProfiles(IEnumerable<(ServiceTarget Service, Strategy Strategy)> profiles, bool enableQuic, bool enableYoutubeWs)
     {
         var args = new List<string>
         {
-            "--wf-tcp=80,443,2053,2083,2087,2096,8443",
-            enableQuic ? "--wf-udp=443,19294-19344,50000-50100" : "--wf-udp=19294-19344,50000-50100"
+            "--wf-tcp-out=80,443,2053,2083,2087,2096,8443",
+            "--wf-udp-out=443,19294-19344,50000-50100"
         };
+        if (enableYoutubeWs)
+        {
+            args.AddRange([
+                "--wf-tcp-empty=1",
+                "--ipcache-hostname=1",
+                $"--lua-init=@{Path.Combine(_engineDir, "wssize-compensate.lua")}",
+                $"--lua-init=@{Path.Combine(_engineDir, "wssize-retry.lua")}"
+            ]);
+        }
+        args.AddRange([
+            $"--lua-init=@{Path.Combine(_engineDir, "blobs.lua")}",
+            $"--lua-init=@{Path.Combine(_engineDir, "zapret-lib.lua")}",
+            $"--lua-init=@{Path.Combine(_engineDir, "zapret-antidpi.lua")}",
+            "--blob=zero4:0x00000000",
+            "--template=i",
+            $"--ipset-exclude={Path.Combine(_engineDir, "ipset-exclude.txt")}",
+            "--new",
+            "--template=h",
+            $"--hostlist-exclude={Path.Combine(_engineDir, "list-exclude.txt")}",
+            "--import=i",
+            "--new"
+        ]);
+        if (enableYoutubeWs)
+        {
+            args.AddRange([
+                "--name=GooglevideoWS",
+                "--filter-tcp=443",
+                "--hostlist-domains=googlevideo.com",
+                "--payload=all",
+                "--in-range=-s1",
+                "--lua-desync=wssize_first_retry",
+                "--lua-desync=wssize_compensate",
+                "--in-range=x",
+                "--lua-desync=wssize:wsize=1:scale=1",
+                "--payload=tls_client_hello",
+                "--new"
+            ]);
+        }
         foreach (var (service, strategy) in profiles)
         {
             var domains = string.Join(",", service.Hosts);
-            args.AddRange(["--filter-tcp=80", $"--hostlist-domains={domains}", "--dpi-desync=fake,fakedsplit", "--dpi-desync-repeats=6", "--dpi-desync-fakedsplit-pattern=0x00", "--new"]);
-            args.AddRange(["--filter-tcp=443,2053,2083,2087,2096,8443", $"--hostlist-domains={domains}", $"--dpi-desync={strategy.Desync}"]);
-            if (!string.IsNullOrWhiteSpace(strategy.SplitPosition)) args.Add($"--dpi-desync-split-pos={strategy.SplitPosition}");
-            args.AddRange([$"--dpi-desync-repeats={strategy.Repeats}", "--dpi-desync-fooling=badseq", "--dpi-desync-fake-tls=!", "--dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.google.com", "--new"]);
+            args.AddRange([
+                $"--name={service.Name} TLS",
+                "--filter-tcp=80,443,2053,2083,2087,2096,8443",
+                $"--hostlist-domains={domains}",
+                "--payload=tls_client_hello,http_req"
+            ]);
+            args.AddRange(StrategyDesyncArgs(strategy));
+            args.Add("--new");
             if (enableQuic)
             {
-                args.AddRange(["--filter-udp=443", "--filter-l7=quic", $"--hostlist-domains={domains}", "--dpi-desync=fake", "--dpi-desync-repeats=6", $"--dpi-desync-fake-quic={Path.Combine(_engineDir, "quic_initial_www_google_com.bin")}", "--new"]);
+                args.AddRange([
+                    $"--name={service.Name} QUIC",
+                    "--filter-udp=443",
+                    $"--hostlist-domains={domains}",
+                    "--payload=quic_initial",
+                    "--lua-desync=fake:blob=quic_google:repeats=6",
+                    "--new"
+                ]);
             }
-            if (service.Name == "Discord")
+            if (service.Name.Equals("Discord", StringComparison.OrdinalIgnoreCase))
             {
-                args.AddRange(["--filter-udp=19294-19344,50000-50100", "--filter-l7=discord,stun", "--dpi-desync=fake", $"--dpi-desync-fake-discord={Path.Combine(_engineDir, "ACTIVE_DISCORD_UDP.bin")}", $"--dpi-desync-fake-stun={Path.Combine(_engineDir, "stun.bin")}", "--dpi-desync-repeats=6", "--new"]);
+                args.AddRange([
+                    "--name=Discord Voice",
+                    "--filter-udp=19294-19344,50000-50100",
+                    "--filter-l7=discord,stun",
+                    "--payload=discord_ip_discovery,stun",
+                    "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6",
+                    "--new"
+                ]);
             }
         }
+        args.AddRange([
+            "--name=IP Quic",
+            "--filter-udp=443",
+            $"--ipset={Path.Combine(_engineDir, "ipset-all.txt")}",
+            "--import=h",
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=quic_google:repeats=6",
+            "--new",
+            "--name=IP TLS",
+            "--filter-tcp=80,443,8443",
+            $"--ipset={Path.Combine(_engineDir, "ipset-all.txt")}",
+            "--import=h",
+            "--payload=tls_client_hello,http_req"
+        ]);
+        args.AddRange(FakeTlsAutoDesyncArgs());
+        args.Add("--new");
         if (args[^1] == "--new") args.RemoveAt(args.Count - 1);
         return args;
     }
+
+    private static List<string> StrategyDesyncArgs(Strategy strategy)
+    {
+        var args = new List<string>();
+        var desyncs = strategy.Desync.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (desyncs.Contains("fake", StringComparer.OrdinalIgnoreCase))
+        {
+            args.Add($"--lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats={strategy.Repeats}");
+            args.Add($"--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:repeats={strategy.Repeats}");
+        }
+        if (desyncs.Contains("multisplit", StringComparer.OrdinalIgnoreCase))
+            args.Add($"--lua-desync=multisplit:pos={strategy.SplitPosition}:seqovl=681:seqovl_pattern=tls_google");
+        if (desyncs.Contains("multidisorder", StringComparer.OrdinalIgnoreCase))
+            args.Add($"--lua-desync=multidisorder:pos={strategy.SplitPosition}");
+        return args;
+    }
+
+    private static List<string> FakeTlsAutoDesyncArgs() =>
+    [
+        "--lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+        "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+        "--lua-desync=multidisorder:pos=1,midsld"
+    ];
 
     private void ExtractEngine()
     {
@@ -515,13 +648,13 @@ internal sealed class MainForm : Form
             using var destination = File.Create(target);
             source.CopyTo(destination);
         }
-        if (!File.Exists(Path.Combine(_engineDir, "winws.exe")) || !File.Exists(Path.Combine(_engineDir, "WinDivert64.sys")))
+        if (!File.Exists(Path.Combine(_engineDir, "winws2.exe")) || !File.Exists(Path.Combine(_engineDir, "WinDivert64.sys")))
             throw new InvalidOperationException("Не удалось подготовить движок Mertviy.");
     }
 
     private Process StartEngine(List<string> args, bool managed = true)
     {
-        var executable = Path.Combine(_engineDir, "winws.exe");
+        var executable = Path.Combine(_engineDir, "winws2.exe");
         var info = new ProcessStartInfo(executable)
         {
             WorkingDirectory = _engineDir,
@@ -546,11 +679,13 @@ internal sealed class MainForm : Form
                 {
                     if (!ReferenceEquals(_engine, process)) return;
                     _engine = null;
+                    StopTelegramProxy();
                     SetRunning(false);
                     Append("Сетевой движок завершился.");
                 });
             };
             SetRunning(true);
+            StartTelegramProxy();
         }
         return process;
     }
@@ -560,6 +695,7 @@ internal sealed class MainForm : Form
         var process = _engine;
         _engine = null;
         StopProcess(process);
+        StopTelegramProxy();
         SetRunning(false);
     }
 
@@ -582,6 +718,9 @@ internal sealed class MainForm : Form
         _stopButton.Enabled = !busy && _engine is { HasExited: false };
         _grid.Enabled = !busy && _engine is not { HasExited: false };
         _quicCheck.Enabled = !busy && _engine is not { HasExited: false };
+        _ytwsCheck.Enabled = !busy && _engine is not { HasExited: false };
+        _tgCheck.Enabled = !busy && _engine is not { HasExited: false };
+        _tgButton.Enabled = !busy;
     }
 
     private void SetRunning(bool running)
@@ -591,7 +730,54 @@ internal sealed class MainForm : Form
         _stopButton.Enabled = running && !_busy;
         _grid.Enabled = !running && !_busy;
         _quicCheck.Enabled = !running && !_busy;
+        _ytwsCheck.Enabled = !running && !_busy;
+        _tgCheck.Enabled = !running && !_busy;
+        _tgButton.Enabled = !running && !_busy;
         _status.Text = running ? "Движок работает" : "Готов";
+    }
+
+    private void StartTelegramProxy()
+    {
+        if (!_state.EnableTelegramProxy) return;
+        if (_telegram is { IsRunning: true }) return;
+        try
+        {
+            _telegram?.Dispose();
+            _telegram = new TelegramWsProxy("127.0.0.1", _state.TelegramPort, Convert.FromHexString(_state.TelegramSecret!), Append);
+            _telegram.Start();
+        }
+        catch (Exception ex)
+        {
+            _telegram = null;
+            Append($"Не удалось запустить Telegram WS-прокси: {ex.Message}");
+        }
+    }
+
+    private void StopTelegramProxy()
+    {
+        _telegram?.Dispose();
+        _telegram = null;
+    }
+
+    private void ConnectTelegram()
+    {
+        if (_busy) return;
+        StartTelegramProxy();
+        if (_telegram is not { IsRunning: true })
+        {
+            Append("Telegram WS-прокси не запущен — проверьте, свободен ли порт 1443.");
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(_telegram.ProxyLink) { UseShellExecute = true });
+            Append("Открыта ссылка tg://proxy — Telegram должен добавить прокси автоматически. Если Telegram не открылся, используйте ссылку вручную:");
+            Append(_telegram.ProxyLink);
+        }
+        catch (Exception ex)
+        {
+            Append($"Не удалось открыть Telegram автоматически: {ex.Message}. Ссылка для подключения: {_telegram.ProxyLink}");
+        }
     }
 
     private void Append(string message)

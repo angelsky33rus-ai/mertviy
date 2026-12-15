@@ -1,4 +1,7 @@
-Flowseal zapret-discord-youtube 1.9.9d
-Source tag commit: d75903b44cb7c8e7eedb998c3dd9ff674d10880a
-Runtime files match SHA256SUMS.txt from that tagged Flowseal distribution.
-The exact bol-van source commit used to build winws.exe is not identified.
+Flowseal zapret-discord-youtube 2.0.0 (zapret2 engine, winws2.exe)
+Source distribution: https://github.com/Flowseal/zapret-discord-youtube release 2.0.0
+Runtime binaries match Flowseal-2.0.0-SHA256SUMS.txt from that distribution.
+The exact bol-van source commit used to build winws2.exe is not identified.
+Mertviy extends the default ipset list (ipset-all.txt) with Telegram data center
+ranges (91.108.0.0/16, 149.154.160.0/20, 91.105.192.0/24) for the IP-based
+catch-all profiles; all other files are unmodified upstream copies.

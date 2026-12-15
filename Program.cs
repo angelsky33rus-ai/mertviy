@@ -10,7 +10,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         var assembly = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
         var profiles = ProfileCatalog.Load(assembly, "Mertviy.Config.service-profiles.json");
-        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.1.0";
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.2.0";
         var updater = new GitHubReleaseUpdater(version);
         Application.Run(new MainForm(profiles, updater, version, ReadEngineVersion(assembly)));
     }
